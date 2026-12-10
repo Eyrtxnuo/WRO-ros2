@@ -1,0 +1,152 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="WRO_Tracked_33x40">
+
+  <!-- Parametri dal JSON Unity (convertiti in coordinate ROS: X avanti, Y sinistra, Z alto) -->
+  <xacro:property name="chassis_width" value="0.33"/>
+  <xacro:property name="chassis_length" value="0.40"/>
+  <xacro:property name="chassis_height" value="0.16"/>
+  <xacro:property name="ground_clearance" value="0.03"/>
+  <xacro:property name="chassis_mass" value="3.0"/>
+
+  <xacro:property name="wheel_separation" value="0.27"/>
+  <xacro:property name="wheel_width" value="0.01"/>
+  <xacro:property name="wheel_radius" value="0.04"/>
+  <xacro:property name="caster_radius" value="${0.01905 / 2.0}"/>
+  <xacro:property name="caster_inset" value="0.04"/>
+
+  <!-- Altezza centro del box telaio rispetto a base_footprint (z=0) -->
+  <xacro:property name="chassis_center_z" value="${ground_clearance + chassis_height / 2.0}"/>
+
+  <!-- Materiali per RViz2 -->
+  <material name="dark_grey"><color rgba="0.2 0.2 0.2 1.0"/></material>
+  <material name="blue"><color rgba="0.1 0.4 0.8 1.0"/></material>
+  <material name="red"><color rgba="0.8 0.1 0.1 1.0"/></material>
+  <material name="green"><color rgba="0.1 0.8 0.2 1.0"/></material>
+
+  <!-- 1. BASE FOOTPRINT (proiezione a terra z=0) -->
+  <link name="base_footprint"/>
+
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 ${chassis_center_z}" rpy="0 0 0"/>
+  </joint>
+
+  <!-- 2. TELAIO PRINCIPALE (base_link al centro geometrico del box) -->
+  <link name="base_link">
+    <visual>
+      <geometry>
+        <box size="${chassis_length} ${chassis_width} ${chassis_height}"/>
+      </geometry>
+      <material name="blue"/>
+    </visual>
+    <collision>
+      <geometry>
+        <box size="${chassis_length} ${chassis_width} ${chassis_height}"/>
+      </geometry>
+    </collision>
+    <inertial>
+      <mass value="${chassis_mass}"/>
+      <inertia ixx="0.033" ixy="0.0" ixz="0.0" iyy="0.046" iyz="0.0" izz="0.067"/>
+    </inertial>
+  </link>
+
+  <!-- 3. RUOTE MOTRICI (asse Y in ROS, perno a z = wheel_radius dal pavimento) -->
+  <xacro:macro name="drive_wheel" params="prefix y_reflect">
+    <joint name="${prefix}_wheel_joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${prefix}_wheel_link"/>
+      <origin xyz="0 ${y_reflect * wheel_separation / 2.0} ${wheel_radius - chassis_center_z}" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+    </joint>
+
+    <link name="${prefix}_wheel_link">
+      <visual>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry>
+          <cylinder radius="${wheel_radius}" length="${wheel_width}"/>
+        </geometry>
+        <material name="dark_grey"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="${pi/2} 0 0"/>
+        <geometry>
+          <cylinder radius="${wheel_radius}" length="${wheel_width}"/>
+        </geometry>
+      </collision>
+    </link>
+  </xacro:macro>
+
+  <xacro:drive_wheel prefix="left" y_reflect="1"/>
+  <xacro:drive_wheel prefix="right" y_reflect="-1"/>
+
+  <!-- 4. QUATTRO APPOGGI / RUOTINI AGLI ANGOLI -->
+  <xacro:macro name="corner_caster" params="prefix x_reflect y_reflect">
+    <joint name="${prefix}_caster_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="${prefix}_caster_link"/>
+      <origin xyz="${x_reflect * (chassis_length/2.0 - caster_inset)} ${y_reflect * (chassis_width/2.0 - caster_inset)} ${caster_radius - chassis_center_z}" rpy="0 0 0"/>
+    </joint>
+
+    <link name="${prefix}_caster_link">
+      <visual>
+        <geometry>
+          <sphere radius="${caster_radius}"/>
+        </geometry>
+        <material name="dark_grey"/>
+      </visual>
+    </link>
+  </xacro:macro>
+
+  <xacro:corner_caster prefix="front_left"  x_reflect="1"  y_reflect="1"/>
+  <xacro:corner_caster prefix="front_right" x_reflect="1"  y_reflect="-1"/>
+  <xacro:corner_caster prefix="back_left"   x_reflect="-1" y_reflect="1"/>
+  <xacro:corner_caster prefix="back_right"  x_reflect="-1" y_reflect="-1"/>
+
+  <!-- 5. SENSORI DI DISTANZA (Unity Y=0.08 corrisponde al centro altezza del telaio base_link) -->
+  <xacro:macro name="distance_sensor" params="name x y z yaw">
+    <joint name="tof_${name}_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="tof_${name}_link"/>
+      <origin xyz="${x} ${y} ${z}" rpy="0 0 ${yaw}"/>
+    </joint>
+    <link name="tof_${name}_link">
+      <visual>
+        <geometry>
+          <box size="0.01 0.02 0.01"/>
+        </geometry>
+        <material name="green"/>
+      </visual>
+    </link>
+  </xacro:macro>
+
+  <xacro:distance_sensor name="front" x="0.20"  y="0.0"    z="0.0" yaw="0.0"/>
+  <xacro:distance_sensor name="back"  x="-0.20" y="0.0"    z="0.0" yaw="${pi}"/>
+  <xacro:distance_sensor name="left"  x="0.0"   y="0.165"  z="0.0" yaw="${pi/2}"/>
+  <xacro:distance_sensor name="right" x="0.0"   y="-0.165" z="0.0" yaw="${-pi/2}"/>
+
+  <!-- 6. LIDAR 360 (Unity Z=0.215 -> ROS X=0.215, altezza centro telaio) -->
+  <joint name="front_lidar_360_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="front_lidar_360_link"/>
+    <origin xyz="0.215 0.0 0.0" rpy="0 0 0"/>
+  </joint>
+
+  <link name="front_lidar_360_link">
+    <visual>
+      <geometry>
+        <cylinder radius="0.03" length="0.03"/>
+      </geometry>
+      <material name="red"/>
+    </visual>
+  </link>
+
+  <!-- 7. GIROSCOPIO / IMU -->
+  <joint name="gyro_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="gyro_link"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+  <link name="gyro_link"/>
+
+</robot>
