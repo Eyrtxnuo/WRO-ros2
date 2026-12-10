@@ -24,5 +24,5 @@
     tf_buffer_duration: 10.0
     use_scan_matching: true
     use_scan_barycenter: true
-    minimum_travel_distance: 0.05
-    minimum_travel_heading: 0.05
+    minimum_travel_distance: 0.01
+    minimum_travel_heading: 0.02
